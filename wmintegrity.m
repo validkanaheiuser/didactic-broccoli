@@ -15,8 +15,7 @@
 #import <pthread.h>
 #import <libkern/OSByteOrder.h>
 
-typedef void (*MSHookFunction_t)(void *sym, void *rep, void **orig);
-static MSHookFunction_t g_MSHook = NULL;
+extern void MSHookFunction(void *symbol, void *replace, void **result);
 
 typedef struct {
     uintptr_t ram_start;
@@ -292,28 +291,20 @@ static void wmintegrity_init(void) {
     refresh_clean_regions();
     _dyld_register_func_for_add_image(on_dyld_add);
 
-    void *ms = dlsym(RTLD_DEFAULT, "MSHookFunction");
-    if (!ms) {
-        void *h = dlopen("/usr/lib/libellekit.dylib", RTLD_NOW | RTLD_NOLOAD);
-        if (h) ms = dlsym(h, "MSHookFunction");
-    }
-    g_MSHook = (MSHookFunction_t)ms;
+    void *cc = dlopen("/usr/lib/system/libcommonCrypto.dylib", RTLD_NOW);
+    void *p1 = cc ? dlsym(cc, "CC_SHA1") : dlsym(RTLD_DEFAULT, "CC_SHA1");
+    if (p1) MSHookFunction(p1, (void *)hook_CC_SHA1, (void **)&orig_CC_SHA1);
+    void *p2 = cc ? dlsym(cc, "CC_SHA256") : dlsym(RTLD_DEFAULT, "CC_SHA256");
+    if (p2) MSHookFunction(p2, (void *)hook_CC_SHA256, (void **)&orig_CC_SHA256);
+    void *p3 = cc ? dlsym(cc, "CC_SHA1_Update") : dlsym(RTLD_DEFAULT, "CC_SHA1_Update");
+    if (p3) MSHookFunction(p3, (void *)hook_CC_SHA1_Update, (void **)&orig_CC_SHA1_Update);
+    void *p4 = cc ? dlsym(cc, "CC_SHA256_Update") : dlsym(RTLD_DEFAULT, "CC_SHA256_Update");
+    if (p4) MSHookFunction(p4, (void *)hook_CC_SHA256_Update, (void **)&orig_CC_SHA256_Update);
 
-    if (g_MSHook) {
-        void *p1 = dlsym(RTLD_DEFAULT, "CC_SHA1");
-        if (p1) g_MSHook(p1, (void *)hook_CC_SHA1, (void **)&orig_CC_SHA1);
-        void *p2 = dlsym(RTLD_DEFAULT, "CC_SHA256");
-        if (p2) g_MSHook(p2, (void *)hook_CC_SHA256, (void **)&orig_CC_SHA256);
-        void *p3 = dlsym(RTLD_DEFAULT, "CC_SHA1_Update");
-        if (p3) g_MSHook(p3, (void *)hook_CC_SHA1_Update, (void **)&orig_CC_SHA1_Update);
-        void *p4 = dlsym(RTLD_DEFAULT, "CC_SHA256_Update");
-        if (p4) g_MSHook(p4, (void *)hook_CC_SHA256_Update, (void **)&orig_CC_SHA256_Update);
-
-        g_MSHook((void *)stat, (void *)hook_stat, (void **)&orig_stat);
-        g_MSHook((void *)lstat, (void *)hook_lstat, (void **)&orig_lstat);
-        g_MSHook((void *)access, (void *)hook_access, (void **)&orig_access);
-        g_MSHook((void *)fopen, (void *)hook_fopen, (void **)&orig_fopen);
-    }
+    MSHookFunction((void *)stat, (void *)hook_stat, (void **)&orig_stat);
+    MSHookFunction((void *)lstat, (void *)hook_lstat, (void **)&orig_lstat);
+    MSHookFunction((void *)access, (void *)hook_access, (void **)&orig_access);
+    MSHookFunction((void *)fopen, (void *)hook_fopen, (void **)&orig_fopen);
 
     Class fmCls = objc_getClass("NSFileManager");
     if (fmCls) {
