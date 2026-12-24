@@ -7,9 +7,8 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = wmintegrity
 
-wmintegrity_FILES = wmintegrity.m
+wmintegrity_FILES = Tweak.x
 wmintegrity_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-function -O2
 wmintegrity_FRAMEWORKS = Foundation
-wmintegrity_LIBRARIES = substrate
 
 include $(THEOS_MAKE_PATH)/tweak.mk

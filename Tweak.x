@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <substrate.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <mach-o/dyld.h>
 #import <mach-o/loader.h>
@@ -14,8 +15,6 @@
 #import <errno.h>
 #import <pthread.h>
 #import <libkern/OSByteOrder.h>
-
-extern void MSHookFunction(void *symbol, void *replace, void **result);
 
 typedef struct {
     uintptr_t ram_start;
@@ -286,8 +285,7 @@ static void on_dyld_add(const struct mach_header *mh, intptr_t vmaddr_slide) {
     refresh_clean_regions();
 }
 
-__attribute__((constructor))
-static void wmintegrity_init(void) {
+%ctor {
     refresh_clean_regions();
     _dyld_register_func_for_add_image(on_dyld_add);
 
