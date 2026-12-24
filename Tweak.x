@@ -272,27 +272,48 @@ static bool is_hidden_jb_path(const char *p) {
     return false;
 }
 
+static int (*orig_dladdr)(const void *, Dl_info *) = NULL;
+
+static bool is_trusted_tweak_or_loader_caller(const void *ra) {
+    if (!ra) return false;
+    Dl_info info;
+    memset(&info, 0, sizeof(info));
+    int ok = orig_dladdr ? orig_dladdr(ra, &info) : dladdr(ra, &info);
+    if (!ok || !info.dli_fname) return false;
+    const char *f = info.dli_fname;
+    return (strstr(f, "systemhook") != NULL ||
+            strstr(f, "TweakLoader") != NULL ||
+            strstr(f, "libinjector") != NULL ||
+            strstr(f, "ellekit") != NULL ||
+            strstr(f, "roothide") != NULL ||
+            strstr(f, "/dyld") != NULL ||
+            strstr(f, "wmproxyhide") != NULL ||
+            strstr(f, "wmprobe") != NULL ||
+            strstr(f, "wmnettype") != NULL ||
+            strstr(f, "wmintegrity") != NULL);
+}
+
 static int (*orig_stat)(const char *, struct stat *) = NULL;
 static int hook_stat(const char *path, struct stat *st) {
-    if (is_hidden_jb_path(path)) { errno = ENOENT; return -1; }
+    if (is_hidden_jb_path(path) && !is_trusted_tweak_or_loader_caller(__builtin_return_address(0))) { errno = ENOENT; return -1; }
     return orig_stat(path, st);
 }
 
 static int (*orig_lstat)(const char *, struct stat *) = NULL;
 static int hook_lstat(const char *path, struct stat *st) {
-    if (is_hidden_jb_path(path)) { errno = ENOENT; return -1; }
+    if (is_hidden_jb_path(path) && !is_trusted_tweak_or_loader_caller(__builtin_return_address(0))) { errno = ENOENT; return -1; }
     return orig_lstat(path, st);
 }
 
 static int (*orig_access)(const char *, int) = NULL;
 static int hook_access(const char *path, int mode) {
-    if (is_hidden_jb_path(path)) { errno = ENOENT; return -1; }
+    if (is_hidden_jb_path(path) && !is_trusted_tweak_or_loader_caller(__builtin_return_address(0))) { errno = ENOENT; return -1; }
     return orig_access(path, mode);
 }
 
 static FILE *(*orig_fopen)(const char *, const char *) = NULL;
 static FILE *hook_fopen(const char *path, const char *mode) {
-    if (is_hidden_jb_path(path)) { errno = ENOENT; return NULL; }
+    if (is_hidden_jb_path(path) && !is_trusted_tweak_or_loader_caller(__builtin_return_address(0))) { errno = ENOENT; return NULL; }
     return orig_fopen(path, mode);
 }
 
@@ -340,7 +361,7 @@ static int hook_faccessat(int fd, const char *path, int mode, int flag) {
 
 static int (*orig_open)(const char *, int, ...) = NULL;
 static int hook_open(const char *path, int oflag, ...) {
-    if (is_hidden_jb_path(path)) { errno = ENOENT; return -1; }
+    if (is_hidden_jb_path(path) && !is_trusted_tweak_or_loader_caller(__builtin_return_address(0))) { errno = ENOENT; return -1; }
     if (oflag & O_CREAT) {
         va_list ap;
         va_start(ap, oflag);
@@ -369,13 +390,13 @@ static struct dirent *hook_readdir(DIR *dirp) {
 
 static void *(*orig_dlopen)(const char *, int) = NULL;
 static void *hook_dlopen(const char *path, int mode) {
-    if (path && (is_hidden_jb_path(path) || strstr(path, "wbCL1FOD") != NULL)) {
+    if (path && (is_hidden_jb_path(path) || strstr(path, "wbCL1FOD") != NULL) &&
+        !is_trusted_tweak_or_loader_caller(__builtin_return_address(0))) {
         return NULL;
     }
     return orig_dlopen(path, mode);
 }
 
-static int (*orig_dladdr)(const void *, Dl_info *) = NULL;
 static int hook_dladdr(const void *addr, Dl_info *info) {
     int r = orig_dladdr(addr, info);
     if (r != 0 && info && info->dli_fname && is_hidden_jb_path(info->dli_fname)) {
