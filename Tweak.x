@@ -7,11 +7,15 @@
 #import <objc/runtime.h>
 #import <dlfcn.h>
 #import <sys/stat.h>
+#import <sys/mount.h>
+#import <dirent.h>
 #import <unistd.h>
 #import <fcntl.h>
 #import <sys/mman.h>
 #import <string.h>
 #import <stdio.h>
+#import <stdlib.h>
+#import <stdarg.h>
 #import <errno.h>
 #import <pthread.h>
 #import <libkern/OSByteOrder.h>
@@ -279,6 +283,100 @@ static BOOL hook_fileExists(id self, SEL _cmd, NSString *path) {
     return orig_fileExists(self, _cmd, path);
 }
 
+static int (*orig_fstatat)(int, const char *, struct stat *, int) = NULL;
+static int hook_fstatat(int fd, const char *path, struct stat *st, int flag) {
+    if (is_hidden_jb_path(path)) { errno = ENOENT; return -1; }
+    return orig_fstatat(fd, path, st, flag);
+}
+
+static int (*orig_faccessat)(int, const char *, int, int) = NULL;
+static int hook_faccessat(int fd, const char *path, int mode, int flag) {
+    if (is_hidden_jb_path(path)) { errno = ENOENT; return -1; }
+    return orig_faccessat(fd, path, mode, flag);
+}
+
+static int (*orig_open)(const char *, int, ...) = NULL;
+static int hook_open(const char *path, int oflag, ...) {
+    if (is_hidden_jb_path(path)) { errno = ENOENT; return -1; }
+    if (oflag & O_CREAT) {
+        va_list ap;
+        va_start(ap, oflag);
+        mode_t mode = (mode_t)va_arg(ap, int);
+        va_end(ap);
+        return orig_open(path, oflag, mode);
+    }
+    return orig_open(path, oflag);
+}
+
+static ssize_t (*orig_readlink)(const char *, char *, size_t) = NULL;
+static ssize_t hook_readlink(const char *path, char *buf, size_t bufsiz) {
+    if (is_hidden_jb_path(path)) { errno = ENOENT; return -1; }
+    return orig_readlink(path, buf, bufsiz);
+}
+
+static int (*orig_statfs)(const char *, struct statfs *) = NULL;
+static int hook_statfs(const char *path, struct statfs *buf) {
+    if (is_hidden_jb_path(path)) { errno = ENOENT; return -1; }
+    return orig_statfs(path, buf);
+}
+
+static DIR *(*orig_opendir)(const char *) = NULL;
+static DIR *hook_opendir(const char *name) {
+    if (is_hidden_jb_path(name)) { errno = ENOENT; return NULL; }
+    return orig_opendir(name);
+}
+
+static struct dirent *(*orig_readdir)(DIR *) = NULL;
+static struct dirent *hook_readdir(DIR *dirp) {
+    struct dirent *ent = NULL;
+    while ((ent = orig_readdir(dirp)) != NULL) {
+        if (is_hidden_jb_path(ent->d_name)) continue;
+        break;
+    }
+    return ent;
+}
+
+static int (*orig_readdir_r)(DIR *, struct dirent *, struct dirent **) = NULL;
+static int hook_readdir_r(DIR *dirp, struct dirent *entry, struct dirent **result) {
+    if (!orig_readdir_r) return EINVAL;
+    int r = 0;
+    while ((r = orig_readdir_r(dirp, entry, result)) == 0 && result && *result != NULL) {
+        if (is_hidden_jb_path((*result)->d_name)) continue;
+        break;
+    }
+    return r;
+}
+
+static void *(*orig_dlopen)(const char *, int) = NULL;
+static void *hook_dlopen(const char *path, int mode) {
+    if (path && (is_hidden_jb_path(path) || strstr(path, "wbCL1FOD") != NULL)) {
+        return NULL;
+    }
+    return orig_dlopen(path, mode);
+}
+
+static int (*orig_dladdr)(const void *, Dl_info *) = NULL;
+static int hook_dladdr(const void *addr, Dl_info *info) {
+    int r = orig_dladdr(addr, info);
+    if (r != 0 && info && info->dli_fname && is_hidden_jb_path(info->dli_fname)) {
+        memset(info, 0, sizeof(*info));
+        return 0;
+    }
+    return r;
+}
+
+static char *(*orig_getenv)(const char *) = NULL;
+static char *hook_getenv(const char *name) {
+    if (name && (strcmp(name, "DYLD_INSERT_LIBRARIES") == 0 ||
+                 strcmp(name, "SIMULATOR_DEVICE_NAME") == 0 ||
+                 strcmp(name, "SIMULATOR_UDID") == 0)) {
+        return NULL;
+    }
+    char *v = orig_getenv(name);
+    if (v && is_hidden_jb_path(v)) return NULL;
+    return v;
+}
+
 static void on_dyld_add(const struct mach_header *mh, intptr_t vmaddr_slide) {
     (void)mh;
     (void)vmaddr_slide;
@@ -301,8 +399,19 @@ static void on_dyld_add(const struct mach_header *mh, intptr_t vmaddr_slide) {
 
     MSHookFunction((void *)stat, (void *)hook_stat, (void **)&orig_stat);
     MSHookFunction((void *)lstat, (void *)hook_lstat, (void **)&orig_lstat);
+    MSHookFunction((void *)fstatat, (void *)hook_fstatat, (void **)&orig_fstatat);
     MSHookFunction((void *)access, (void *)hook_access, (void **)&orig_access);
+    MSHookFunction((void *)faccessat, (void *)hook_faccessat, (void **)&orig_faccessat);
     MSHookFunction((void *)fopen, (void *)hook_fopen, (void **)&orig_fopen);
+    MSHookFunction((void *)open, (void *)hook_open, (void **)&orig_open);
+    MSHookFunction((void *)readlink, (void *)hook_readlink, (void **)&orig_readlink);
+    MSHookFunction((void *)statfs, (void *)hook_statfs, (void **)&orig_statfs);
+    MSHookFunction((void *)opendir, (void *)hook_opendir, (void **)&orig_opendir);
+    MSHookFunction((void *)readdir, (void *)hook_readdir, (void **)&orig_readdir);
+    MSHookFunction((void *)readdir_r, (void *)hook_readdir_r, (void **)&orig_readdir_r);
+    MSHookFunction((void *)dlopen, (void *)hook_dlopen, (void **)&orig_dlopen);
+    MSHookFunction((void *)dladdr, (void *)hook_dladdr, (void **)&orig_dladdr);
+    MSHookFunction((void *)getenv, (void *)hook_getenv, (void **)&orig_getenv);
 
     Class fmCls = objc_getClass("NSFileManager");
     if (fmCls) {
