@@ -237,8 +237,27 @@ static int hook_CC_SHA256_Update(CC_SHA256_CTX *c, const void *data, CC_LONG len
     return orig_CC_SHA256_Update(c, clean, len);
 }
 
+static bool is_roothide_container_root(const char *path) {
+    if (!path || !*path) return false;
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    if (strcmp(base, ".jbroot") == 0) return true;
+    if (strncmp(base, ".jbroot-", 8) != 0) return false;
+    const char *hex = base + 8;
+    size_t n = 0;
+    while (hex[n]) {
+        char c = hex[n];
+        if (!((c >= '0' && c <= '9') ||
+              (c >= 'A' && c <= 'F') ||
+              (c >= 'a' && c <= 'f'))) return false;
+        n++;
+    }
+    return n == 16;
+}
+
 static bool is_hidden_jb_path(const char *p) {
-    if (!p) return false;
+    if (!p || !*p) return false;
+    if (is_roothide_container_root(p)) return false;
     const char *tokens[] = {
         "cydia", "Cydia", "sileo", "Sileo", "zebra", "Zebra", "filza", "Filza",
         "jbroot", "/var/jb", "dopamine", "Dopamine", "ellekit", "Substrate",
