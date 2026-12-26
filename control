@@ -1,8 +1,8 @@
 Package: com.wallmark.wmintegrity
 Name: wmintegrity
-Version: 1.0.8
+Version: 1.1.0
 Architecture: iphoneos-arm64e
-Description: Preserve and serve clean __TEXT.__text hashes via CommonCrypto/system-layer hooks without patching app/SDK __TEXT
+Description: Preserve clean __TEXT.__text hashes and coherently rotate device hardware/OS/IDFV/disk/screen identity via system-layer hooks without modifying app/SDK __TEXT
 Maintainer: kanahei
 Author: kanahei
 Section: Tweaks
